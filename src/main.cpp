@@ -1,11 +1,17 @@
+#include <cctype>
 #include <chrono>
+#include <cmath>
+#include <cstddef>
 #include <exception>
 #include <iostream>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "Construtivo.h"
+#include "GulosoRandomizado.h"
 #include "LeitorInstancia.h"
 #include "Registro.h"
 
@@ -14,24 +20,65 @@ namespace {
 struct Parametros {
     std::string instancia;
     std::string algoritmo = "guloso";
+    bool alfaInformado = false;
+    double alfa = 0.0;
+    bool iterInformado = false;
+    int iteracoes = 30;
     bool sementeInformada = false;
     unsigned long semente = 0;
     std::string arquivoCsv;  // vazio = nao registra
 };
 
 void imprimirUso(const char* prog) {
-    std::cerr << "uso: " << prog << " <instancia> [--alg guloso] [--seed S] [--csv arquivo]\n"
+    std::cerr << "uso: " << prog
+              << " <instancia> [--alg guloso|randomizado] [--alfa A] [--iter N] [--seed S] [--csv arquivo]\n"
               << "  <instancia>  arquivo no formato do benchmark (V:, E:, lista de arestas)\n"
-              << "  --alg        algoritmo a executar (por enquanto: guloso)\n"
+              << "  --alg        algoritmo a executar: guloso (padrao) ou randomizado\n"
+              << "  --alfa A     parametro da LRC em (0, 1] (obrigatorio para randomizado)\n"
+              << "  --iter N     numero de iteracoes >= 30 (opcional para randomizado; padrao: 30)\n"
               << "  --seed S     semente de randomizacao; sem ela, e gerada pela data/hora\n"
               << "  --csv arq    acrescenta uma linha com os dados da execucao ao CSV\n";
 }
 
 // Nome da instancia sem pasta e sem extensao: "instancias/X/V0030_d10.txt" -> "V0030_d10".
 std::string nomeDaInstancia(const std::string& caminho) {
-    std::string nome = caminho.substr(caminho.find_last_of('/') + 1);
+    const auto barra = caminho.find_last_of("/\\");
+    std::string nome = barra == std::string::npos ? caminho : caminho.substr(barra + 1);
     const auto ponto = nome.find_last_of('.');
     return ponto == std::string::npos ? nome : nome.substr(0, ponto);
+}
+
+template <typename Parser>
+auto lerNumero(const std::string& valor, const std::string& opcao, Parser parser) {
+    if (valor.empty() || std::isspace(static_cast<unsigned char>(valor.front()))) {
+        throw std::invalid_argument("valor invalido para " + opcao + ": " + valor);
+    }
+    std::size_t pos = 0;
+    try {
+        auto num = parser(valor, &pos);
+        if (pos != valor.size()) {
+            throw std::invalid_argument("valor invalido para " + opcao + ": " + valor);
+        }
+        return num;
+    } catch (const std::exception&) {
+        throw std::invalid_argument("valor invalido para " + opcao + ": " + valor);
+    }
+}
+
+double lerDouble(const std::string& valor, const std::string& opcao) {
+    const double num = lerNumero(valor, opcao, [](const std::string& s, std::size_t* pos) {
+        return std::stod(s, pos);
+    });
+    if (!std::isfinite(num)) {
+        throw std::invalid_argument("valor invalido para " + opcao + ": " + valor);
+    }
+    return num;
+}
+
+int lerInteiro(const std::string& valor, const std::string& opcao) {
+    return lerNumero(valor, opcao, [](const std::string& s, std::size_t* pos) {
+        return std::stoi(s, pos);
+    });
 }
 
 Parametros lerParametros(int argc, char* argv[]) {
@@ -44,6 +91,12 @@ Parametros lerParametros(int argc, char* argv[]) {
         };
         if (arg == "--alg") {
             p.algoritmo = proximo();
+        } else if (arg == "--alfa") {
+            p.alfa = lerDouble(proximo(), "--alfa");
+            p.alfaInformado = true;
+        } else if (arg == "--iter") {
+            p.iteracoes = lerInteiro(proximo(), "--iter");
+            p.iterInformado = true;
         } else if (arg == "--seed") {
             const std::string valor = proximo();
             if (valor.empty() || valor.find_first_not_of("0123456789") != std::string::npos) {
@@ -62,7 +115,17 @@ Parametros lerParametros(int argc, char* argv[]) {
         }
     }
     if (p.instancia.empty()) throw std::invalid_argument("informe o arquivo da instancia");
-    if (p.algoritmo != "guloso") throw std::invalid_argument("algoritmo desconhecido: " + p.algoritmo);
+
+    if (p.algoritmo == "guloso") {
+        if (p.alfaInformado) throw std::invalid_argument("opcao --alfa nao se aplica ao algoritmo guloso");
+        if (p.iterInformado) throw std::invalid_argument("opcao --iter nao se aplica ao algoritmo guloso");
+    } else if (p.algoritmo == "randomizado") {
+        if (!p.alfaInformado) throw std::invalid_argument("algoritmo randomizado exige --alfa A no intervalo (0, 1]");
+        if (!(p.alfa > 0.0 && p.alfa <= 1.0)) throw std::invalid_argument("alfa deve estar no intervalo (0, 1]");
+        if (p.iteracoes < 30) throw std::invalid_argument("iteracoes deve ser um inteiro >= 30");
+    } else {
+        throw std::invalid_argument("algoritmo desconhecido: " + p.algoritmo);
+    }
     return p;
 }
 
@@ -90,16 +153,31 @@ int main(int argc, char* argv[]) {
         Grafo g = lerInstancia(p.instancia);
 
         auto inicio = std::chrono::steady_clock::now();
-        Solucao sol = construir(g, 0.0, rng);  // guloso: alfa = 0
+        Solucao sol;
+        double mediaFolhas = 0.0;
+        if (p.algoritmo == "guloso") {
+            sol = construir(g, 0.0, rng);  // guloso: alfa = 0
+        } else {
+            ResultadoRandomizado res = executarGulosoRandomizado(g, p.alfa, p.iteracoes, rng);
+            sol = std::move(res.melhorSolucao);
+            mediaFolhas = res.mediaFolhas;
+        }
         std::chrono::duration<double> tempo = std::chrono::steady_clock::now() - inicio;
 
         std::cout << "instancia: " << p.instancia << "\n"
                   << "vertices: " << g.n() << "  arestas: " << g.m() << "\n"
-                  << "algoritmo: " << p.algoritmo << "\n"
-                  << "semente: " << p.semente << "\n"
+                  << "algoritmo: " << p.algoritmo << "\n";
+        if (p.algoritmo == "randomizado") {
+            std::cout << "alfa: " << p.alfa << "\n"
+                      << "iteracoes: " << p.iteracoes << "\n";
+        }
+        std::cout << "semente: " << p.semente << "\n"
                   << "tempo_s: " << tempo.count() << "\n"
-                  << "folhas: " << sol.folhas << "\n"
-                  << "arvore (" << sol.arestas.size()
+                  << "folhas: " << sol.folhas << "\n";
+        if (p.algoritmo == "randomizado") {
+            std::cout << "media_folhas: " << mediaFolhas << "\n";
+        }
+        std::cout << "arvore (" << sol.arestas.size()
                   << " arestas; cole as linhas abaixo em https://csacademy.com/app/graph_editor/):\n";
         for (const auto& [u, v] : sol.arestas) std::cout << u + 1 << " " << v + 1 << "\n";
 
@@ -107,6 +185,12 @@ int main(int argc, char* argv[]) {
             RegistroExecucao r;
             r.instancia = nomeDaInstancia(p.instancia);
             r.algoritmo = p.algoritmo;
+            if (p.algoritmo == "randomizado") {
+                std::ostringstream ssAlfa;
+                ssAlfa << p.alfa;
+                r.alfa = ssAlfa.str();
+                r.iteracoes = std::to_string(p.iteracoes);
+            }
             r.semente = p.semente;
             r.tempoSegundos = tempo.count();
             r.folhas = sol.folhas;
