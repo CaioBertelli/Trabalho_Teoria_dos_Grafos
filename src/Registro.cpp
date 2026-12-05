@@ -13,7 +13,11 @@ namespace {
 std::string dataHoraAtual() {
     std::time_t agora = std::time(nullptr);
     std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &agora);
+#else
     localtime_r(&agora, &local);
+#endif
     std::ostringstream ss;
     ss << std::put_time(&local, "%Y-%m-%d %H:%M:%S");
     return ss.str();

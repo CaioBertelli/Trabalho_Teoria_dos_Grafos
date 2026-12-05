@@ -20,10 +20,14 @@ Na raiz do repositório:
 
 3. EXECUÇÃO
 -----------
-    ./mlst <instancia> [--alg guloso] [--seed S] [--csv arquivo]
+    ./mlst <instancia> [--alg guloso|randomizado] [--alfa A] [--iter N] [--seed S] [--csv arquivo]
 
     <instancia>   arquivo da instância (formato descrito na seção 5)
-    --alg ALG     algoritmo a executar. Disponível: guloso (padrão)
+    --alg ALG     algoritmo a executar: guloso (padrão) ou randomizado
+    --alfa A      parâmetro da LRC em (0, 1] (obrigatório para randomizado;
+                  não permitido para guloso)
+    --iter N      número de iterações >= 30 (opcional para randomizado; padrão: 30;
+                  não permitido para guloso)
     --seed S      semente de randomização (inteiro >= 0). Se omitida, é gerada
                   a partir da data/hora. A semente usada é sempre impressa, para
                   que a execução possa ser repetida com --seed.
@@ -34,11 +38,14 @@ Exemplos:
 
     ./mlst instancias/Existing_Instances/V0030_d10.txt
     ./mlst instancias/Existing_Instances/V0030_d10.txt --seed 42 --csv resultados/execucoes.csv
+    ./mlst instancias/Existing_Instances/V0030_d10.txt --alg randomizado --alfa 0.3
+    ./mlst instancias/Existing_Instances/V0030_d10.txt --alg randomizado --alfa 0.3 --iter 50 --seed 42 --csv resultados/execucoes.csv
 
-Saída na tela: instância, número de vértices e arestas, algoritmo, semente,
-tempo (s), número de folhas e as arestas da árvore, uma por linha ("u v",
-vértices numerados de 1 a n como no arquivo). Essas linhas podem ser coladas
-diretamente em https://csacademy.com/app/graph_editor/ para visualizar a árvore.
+Saída na tela: instância, número de vértices e arestas, algoritmo (com alfa e
+iterações no randomizado), semente, tempo (s), número de folhas (com media_folhas
+no randomizado) e as arestas da árvore, uma por linha ("u v", vértices numerados
+de 1 a n como no arquivo). Essas linhas podem ser coladas diretamente em
+https://csacademy.com/app/graph_editor/ para visualizar a árvore.
 
 
 4. RODAR VÁRIAS INSTÂNCIAS E REGISTRAR OS RESULTADOS
@@ -48,13 +55,14 @@ diretamente em https://csacademy.com/app/graph_editor/ para visualizar a árvore
     pasta     pasta com as instâncias, incluindo subpastas (padrão: instancias)
     semente   semente fixa para todas as execuções; "-" ou omitida = uma
               semente por data/hora em cada execução (fica registrada no CSV)
-    extras    repassadas ao ./mlst (ex.: --alg guloso)
+    extras    repassadas ao ./mlst (ex.: --alg guloso ou --alg randomizado --alfa 0.3 --iter 30)
 
 Exemplos:
 
     scripts/rodar_instancias.sh
     scripts/rodar_instancias.sh instancias/Existing_Instances 42
     scripts/rodar_instancias.sh instancias/Existing_Instances - --alg guloso
+    scripts/rodar_instancias.sh instancias/Existing_Instances - --alg randomizado --alfa 0.3 --iter 30
     CSV=resultados/teste.csv scripts/rodar_instancias.sh
 
 O script compila, executa cada instância e acrescenta uma linha por execução em
@@ -99,8 +107,8 @@ spanning tree problem with an application in forest fire detection",
 Engineering Optimization, 2022. DOI: 10.1080/0305215X.2022.2067151
 
 
-6. ALGORITMO GULOSO
--------------------
+6. ALGORITMOS GULOSO E GULOSO RANDOMIZADO
+-----------------------------------------
 Heurística construtiva de expansão de folhas (src/Construtivo.cpp):
 
   1. A raiz é o vértice de maior grau; todos os seus vizinhos entram na árvore
@@ -119,6 +127,11 @@ candidatos (LRC): com alfa = 0 é o guloso acima; com alfa > 0 a raiz e a folha
 a expandir são sorteadas entre os candidatos com valor >= max - alfa*(max - min),
 para uso pelos algoritmos randomizado e reativo.
 
+No algoritmo guloso randomizado (src/GulosoRandomizado.cpp), a função
+construir(grafo, alfa, rng) é chamada por N iterações (alfa em (0, 1] e
+N >= 30), mantendo a melhor árvore encontrada e calculando a média de folhas
+entre todas as iterações.
+
 Fonte: implementação própria do grupo (não copiada de repositório), baseada na
 ideia de expansão de vértices das heurísticas clássicas para o problema:
   - H.-I. Lu e R. Ravi, "Approximating maximum leaf spanning trees in almost
@@ -129,11 +142,12 @@ ideia de expansão de vértices das heurísticas clássicas para o problema:
 
 7. ESTRUTURA DO CÓDIGO
 ----------------------
-    include/Grafo.h, src/Grafo.cpp                      TAD Grafo (lista de adjacência)
-    include/LeitorInstancia.h, src/LeitorInstancia.cpp  leitura das instâncias
-    include/Solucao.h, src/Solucao.cpp                  solução (arestas) e contagem de folhas
-    include/Construtivo.h, src/Construtivo.cpp          heurística construtiva (guloso / LRC)
-    include/Registro.h, src/Registro.cpp                registro das execuções em CSV
-    src/main.cpp                                        linha de comando, semente e saída
-    scripts/rodar_instancias.sh                         execução em lote
-    resultados/                                         CSVs das execuções
+    include/Grafo.h, src/Grafo.cpp                          TAD Grafo (lista de adjacência)
+    include/LeitorInstancia.h, src/LeitorInstancia.cpp      leitura das instâncias
+    include/Solucao.h, src/Solucao.cpp                      solução (arestas) e contagem de folhas
+    include/Construtivo.h, src/Construtivo.cpp              heurística construtiva (guloso / LRC)
+    include/GulosoRandomizado.h, src/GulosoRandomizado.cpp  algoritmo guloso randomizado
+    include/Registro.h, src/Registro.cpp                    registro das execuções em CSV
+    src/main.cpp                                            linha de comando, semente e saída
+    scripts/rodar_instancias.sh                             execução em lote
+    resultados/                                             CSVs das execuções
