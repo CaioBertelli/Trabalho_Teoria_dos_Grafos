@@ -1,0 +1,7 @@
+V: 5
+E: 4
+Edge_Id Vi Vj
+e1 1 2
+e2 2 3
+e3 3 4
+e4 4 5
