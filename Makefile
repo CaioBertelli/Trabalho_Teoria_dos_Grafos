@@ -13,10 +13,21 @@ ALVO     := mlst
 
 FONTES   := $(wildcard $(SRC_DIR)/*.cpp)
 OBJETOS  := $(FONTES:$(SRC_DIR)/%.cpp=$(OBJ_DIR)/%.o)
+TESTE    := $(OBJ_DIR)/testes
+OBJ_TESTE := $(filter-out $(OBJ_DIR)/main.o,$(OBJETOS)) $(OBJ_DIR)/testes.o
 
-.PHONY: all clean
+.PHONY: all clean test
 
 all: $(ALVO)
+
+test: $(TESTE)
+	./$(TESTE)
+
+$(TESTE): $(OBJ_TESTE)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+$(OBJ_DIR)/testes.o: testes/testes.cpp | $(OBJ_DIR)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(ALVO): $(OBJETOS)
 	$(CXX) $(CXXFLAGS) $^ -o $@
@@ -32,3 +43,4 @@ clean:
 
 # Dependencias de cabecalhos geradas pelo -MMD
 -include $(OBJETOS:.o=.d)
+-include $(OBJ_DIR)/testes.d
