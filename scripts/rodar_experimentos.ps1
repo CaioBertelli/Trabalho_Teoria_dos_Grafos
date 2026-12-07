@@ -10,7 +10,9 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\rodar_experimentos.ps1
 #   ... -Pasta instancias\Existing_Instances -Sementes 1 -Csv resultados\teste_exp.csv   (teste rapido)
 #   ... -Fases reativo -Acrescentar                                                      (so uma fase)
-# Depois: python scripts/gerar_tabelas.py
+# Depois, para gerar as tabelas (programa C++ em scripts/gerar_tabelas.cpp):
+#   g++ -std=c++17 -O2 -Wall -Wextra scripts/gerar_tabelas.cpp -o obj/gerar_tabelas
+#   .\obj\gerar_tabelas.exe --excel-br
 
 param(
     [string]$Exe = '',
