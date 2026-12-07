@@ -16,18 +16,22 @@ Na raiz do repositório:
 
     make            gera o executável ./mlst
     make clean      apaga objetos (obj/) e o executável
+    make test       compila e executa os testes de reativo, verificador e instâncias pequenas
 
 
 3. EXECUÇÃO
 -----------
-    ./mlst <instancia> [--alg guloso|randomizado] [--alfa A] [--iter N] [--seed S] [--csv arquivo]
+    ./mlst <instancia> [--alg guloso|randomizado|reativo] [--alfa A] [--alfas A,B,C] [--iter N] [--bloco B] [--seed S] [--csv arquivo]
 
     <instancia>   arquivo da instância (formato descrito na seção 5)
-    --alg ALG     algoritmo a executar: guloso (padrão) ou randomizado
+    --alg ALG     algoritmo a executar: guloso (padrão), randomizado ou reativo
     --alfa A      parâmetro da LRC em (0, 1] (obrigatório para randomizado;
                   não permitido para guloso)
-    --iter N      número de iterações >= 30 (opcional para randomizado; padrão: 30;
-                  não permitido para guloso)
+    --alfas LISTA valores distintos em (0, 1], separados por vírgula, para o reativo
+                  (padrão: 0.1,0.3,0.5; use ponto decimal e não inclua espaços)
+    --iter N      número de iterações: randomizado >= 30 (padrão: 30),
+                  reativo >= 300 (padrão: 300); não permitido para guloso
+    --bloco B     tamanho do bloco do reativo, entre 30 e 50 (padrão: 30)
     --seed S      semente de randomização (inteiro >= 0). Se omitida, é gerada
                   a partir da data/hora. A semente usada é sempre impressa, para
                   que a execução possa ser repetida com --seed.
@@ -40,12 +44,21 @@ Exemplos:
     ./mlst instancias/Existing_Instances/V0030_d10.txt --seed 42 --csv resultados/execucoes.csv
     ./mlst instancias/Existing_Instances/V0030_d10.txt --alg randomizado --alfa 0.3
     ./mlst instancias/Existing_Instances/V0030_d10.txt --alg randomizado --alfa 0.3 --iter 50 --seed 42 --csv resultados/execucoes.csv
+    ./mlst instancias/Existing_Instances/V0030_d10.txt --alg reativo --seed 42
+    ./mlst instancias/Existing_Instances/V0030_d10.txt --alg reativo --alfas 0.1,0.3,0.5 --iter 300 --bloco 30 --seed 42 --csv resultados/execucoes.csv
 
 Saída na tela: instância, número de vértices e arestas, algoritmo (com alfa e
 iterações no randomizado), semente, tempo (s), número de folhas (com media_folhas
 no randomizado) e as arestas da árvore, uma por linha ("u v", vértices numerados
 de 1 a n como no arquivo). Essas linhas podem ser coladas diretamente em
 https://csacademy.com/app/graph_editor/ para visualizar a árvore.
+
+No reativo, a saída também contém a lista de alfas, alfa_melhor (o alfa da
+melhor árvore), iterações, bloco e media_folhas. Em caso de empate, permanece
+a primeira melhor árvore encontrada. A solução final dos três algoritmos é
+aprovada pelo verificador antes da impressão e do registro em CSV. Se houver
+falha, o programa informa o motivo e termina com código 1, sem registrar a
+solução. O tempo_s mede somente o algoritmo, sem leitura, verificação ou saída.
 
 
 4. RODAR VÁRIAS INSTÂNCIAS E REGISTRAR OS RESULTADOS
@@ -63,6 +76,7 @@ Exemplos:
     scripts/rodar_instancias.sh instancias/Existing_Instances 42
     scripts/rodar_instancias.sh instancias/Existing_Instances - --alg guloso
     scripts/rodar_instancias.sh instancias/Existing_Instances - --alg randomizado --alfa 0.3 --iter 30
+    scripts/rodar_instancias.sh instancias/Existing_Instances 42 --alg reativo --alfas 0.1,0.3,0.5 --iter 300 --bloco 30
     CSV=resultados/teste.csv scripts/rodar_instancias.sh
 
 O script compila, executa cada instância e acrescenta uma linha por execução em
@@ -72,6 +86,9 @@ resultados/execucoes.csv (ou no arquivo da variável CSV). Colunas:
 
 Colunas que não se aplicam ao algoritmo (ex.: alfa no guloso) ficam vazias.
 Para repetir uma execução, use a mesma instância, algoritmo, parâmetros e semente.
+No reativo, alfa contém a lista completa separada por ponto e vírgula (por
+exemplo, 0.1;0.3;0.5), iteracoes e bloco são preenchidos. Assim, o CSV conserva
+suas nove colunas. O alfa_melhor e a média geral são informados na tela.
 
 
 5. INSTÂNCIAS
@@ -147,7 +164,59 @@ ideia de expansão de vértices das heurísticas clássicas para o problema:
     include/Solucao.h, src/Solucao.cpp                      solução (arestas) e contagem de folhas
     include/Construtivo.h, src/Construtivo.cpp              heurística construtiva (guloso / LRC)
     include/GulosoRandomizado.h, src/GulosoRandomizado.cpp  algoritmo guloso randomizado
+    include/GulosoReativo.h, src/GulosoReativo.cpp          algoritmo guloso randomizado reativo
+    include/Verificador.h, src/Verificador.cpp            verificação independente da solução
     include/Registro.h, src/Registro.cpp                    registro das execuções em CSV
     src/main.cpp                                            linha de comando, semente e saída
     scripts/rodar_instancias.sh                             execução em lote
     resultados/                                             CSVs das execuções
+    testes/testes.cpp                                       testes automatizados
+    testes/instancias/                                      sete instâncias pequenas
+
+
+8. GULOSO RANDOMIZADO REATIVO
+-----------------------------
+A função executarGulosoReativo(g, alfas, iteracoes, bloco, rng) chama construir
+uma vez por iteração. O sorteio do alfa usa probabilidades inicialmente iguais.
+Ao final de cada bloco completo, calcula, para cada alfa já usado:
+
+    media_i = soma das folhas obtidas com alfa_i / número de usos de alfa_i
+    q_i = (media_i / melhor número de folhas encontrado)²
+    p_i = q_i / soma de todos os q
+
+As estatísticas são acumuladas desde o início da execução. Para alfas ainda
+não sorteados, usa q_i = 1, mantendo a possibilidade de exploração. Quando a
+melhor solução tem zero folhas (instância unitária), todos os q_i valem 1,
+evitando divisão por zero. Médias maiores recebem probabilidades maiores.
+Se sobrar um bloco incompleto, as construções restantes são executadas e
+contabilizadas na melhor solução e na média; não há atualização após esse
+bloco incompleto. O resultado retorna a melhor árvore, alfaMelhor, mediaFolhas
+e o vetor das probabilidades da última atualização.
+
+Os valores padrão de alfa são escolhas iniciais configuráveis, sem alegação
+de calibração experimental. A mesma semente reproduz a execução usando o
+mesmo executável e biblioteca padrão C++.
+
+
+9. VERIFICADOR E TESTES
+-----------------------
+verificarSolucao(g, sol) recebe o grafo finalizado e a solução. Não chama
+construir, contarFolhas ou ehConexo. Valida n-1 arestas, índices, ausência de
+laços e repetições (inclusive com orientação invertida), existência das arestas
+no grafo e conectividade por BFS em uma nova lista de adjacência. Reconta as
+folhas nessa lista e compara com sol.folhas. Um grafo com um vértice tem zero
+arestas e zero folhas; um grafo vazio é rejeitado. A aprovação comprova a
+viabilidade e o valor informado, não a otimalidade da solução.
+
+Execute a partir da raiz:
+
+    make test
+    ./mlst testes/instancias/expansao8.txt --seed 42
+    ./mlst testes/instancias/expansao8.txt --alg reativo --seed 42
+
+Os testes cobrem os três algoritmos em sete instâncias com ótimo conhecido,
+blocos de 30, 40 e 50, uma execução de 301 iterações (bloco final incompleto),
+soluções adulteradas, parâmetros inválidos, probabilidades e repetibilidade.
+A enumeração de todas as árvores viáveis nas instâncias pequenas confirma os
+valores ótimos esperados. O passo a passo do guloso
+também é conferido pela sequência exata de arestas produzida.
