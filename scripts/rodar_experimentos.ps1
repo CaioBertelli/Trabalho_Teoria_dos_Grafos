@@ -36,6 +36,12 @@ $listaFases = @($Fases -split ',' | ForEach-Object { $_.Trim() } | Where-Object 
 $raiz = Split-Path -Parent $PSScriptRoot
 Push-Location $raiz
 
+# O mlst.exe compilado no MSYS2 UCRT64 depende das DLLs de C:\msys64\ucrt64\bin.
+# Outra libwinpthread-1.dll antes no PATH (ex.: a do Conda) faz o exe fechar sem
+# mensagem; por isso a pasta do UCRT64 vai na frente, so neste processo.
+$ucrt64 = 'C:\msys64\ucrt64\bin'
+if (Test-Path $ucrt64) { $env:Path = "$ucrt64;$env:Path" }
+
 function Stop-Experimento([string]$msg) {
     Write-Host "ERRO: $msg"
     Pop-Location
